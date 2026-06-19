@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>赤壁之战 · 3D 战役全景演示</title>
+<style>
+  :root{
+    --gold:#e9c46a; --fire:#ff7a18; --ink:#0a0e16;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{width:100%;height:100%;overflow:hidden;background:#05070d;
+    font-family:"Songti SC","SimSun","STKaiti","KaiTi","Microsoft YaHei",serif;
+    color:#f5efe0; -webkit-tap-highlight-color:transparent;}
+  #scene{position:fixed;inset:0;}
+  canvas{display:block;}
+
+  /* 电影感：黑边 + 暗角 */
+  .letterbox{position:fixed;left:0;right:0;height:7.5vh;background:#000;z-index:30;pointer-events:none;
+     transition:height .8s ease;}
+  .letterbox.top{top:0;} .letterbox.bottom{bottom:0;}
+  .vignette{position:fixed;inset:0;z-index:25;pointer-events:none;
+     background:radial-gradient(ellipse at center, transparent 52%, rgba(0,0,0,.55) 100%);}
+  .grain{position:fixed;inset:0;z-index:26;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+     background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");}
+
+  /* 节目角标 */
+  .badge{position:fixed;top:9vh;left:26px;z-index:31;font-size:13px;letter-spacing:2px;
+     color:#cdbb88;opacity:.85;text-shadow:0 1px 4px #000;}
+  .badge b{color:var(--gold);font-weight:700;}
+  .badge .live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff3b30;
+     margin-right:7px;vertical-align:middle;box-shadow:0 0 8px #ff3b30;animation:blink 1.4s infinite;}
+  @keyframes blink{50%{opacity:.25;}}
+
+  /* 章节标题（左下大字） */
+  .chapter{position:fixed;left:30px;bottom:13vh;z-index:31;max-width:46vw;
+     text-shadow:0 2px 16px rgba(0,0,0,.85);}
+  .chapter .idx{font-size:14px;letter-spacing:6px;color:var(--gold);opacity:.9;}
+  .chapter .ttl{font-size:clamp(26px,4vw,46px);font-weight:700;line-height:1.15;margin:6px 0 10px;
+     color:#fff;}
+  .chapter .cap{font-size:clamp(14px,1.6vw,19px);line-height:1.7;color:#e7ddc6;
+     border-left:3px solid var(--gold);padding-left:14px;max-width:640px;}
+  .fadeable{transition:opacity .7s ease, transform .7s ease;}
+
+  /* 世界标签 */
+  .wlabel{position:fixed;z-index:20;transform:translate(-50%,-50%);pointer-events:none;
+     font-size:14px;white-space:nowrap;text-shadow:0 1px 5px #000,0 0 10px #000;
+     transition:opacity .4s;}
+  .wlabel .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;
+     vertical-align:middle;}
+  .wlabel.army-cao{color:#ff9d8a;} .wlabel.army-cao .dot{background:#e23b2e;box-shadow:0 0 8px #e23b2e;}
+  .wlabel.army-ally{color:#9fd0ff;} .wlabel.army-ally .dot{background:#2e7de2;box-shadow:0 0 8px #2e7de2;}
+  .wlabel.place{color:#f0e3b8;font-weight:700;}
+  .wlabel.compass{color:#cfd6df;font-weight:700;font-size:16px;opacity:.8;}
+  .wlabel.river{color:#bfe3ef;font-style:italic;letter-spacing:3px;}
+  .wlabel.wind{color:#fff4cc;font-weight:700;}
+
+  /* 底部控制栏 */
+  #bar{position:fixed;left:0;right:0;bottom:0;z-index:40;padding:10px 18px 14px;
+     background:linear-gradient(to top, rgba(4,6,12,.92), rgba(4,6,12,.35) 75%, transparent);
+     transition:opacity .4s;}
+  .progress{position:relative;height:5px;border-radius:3px;background:rgba(255,255,255,.14);
+     cursor:pointer;margin-bottom:9px;}
+  .progress .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;
+     background:linear-gradient(90deg,#e9c46a,#ff7a18);width:0%;}
+  .progress .ticks{position:absolute;inset:0;}
+  .progress .tick{position:absolute;top:-3px;width:2px;height:11px;background:rgba(255,255,255,.45);
+     transform:translateX(-1px);}
+  .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .spacer{flex:1 1 auto;}
+  .btn{appearance:none;border:1px solid rgba(233,196,106,.4);background:rgba(20,24,34,.7);
+     color:#f0e6cf;font-family:inherit;font-size:14px;padding:7px 12px;border-radius:8px;cursor:pointer;
+     transition:.18s;line-height:1;}
+  .btn:hover{background:rgba(233,196,106,.18);border-color:var(--gold);}
+  .btn.primary{background:linear-gradient(135deg,#e9c46a,#d98a3a);color:#231405;border:none;font-weight:700;}
+  .chaps{display:flex;gap:6px;overflow-x:auto;padding:0 2px 8px;justify-content:center;
+     scrollbar-width:thin;scrollbar-color:rgba(233,196,106,.4) transparent;-webkit-overflow-scrolling:touch;}
+  .chaps::-webkit-scrollbar{height:4px;}
+  .chaps::-webkit-scrollbar-thumb{background:rgba(233,196,106,.4);border-radius:2px;}
+  .chap-pip{flex:0 0 auto;font-size:12px;color:#b9b09a;padding:5px 9px;border-radius:7px;cursor:pointer;
+     border:1px solid transparent;white-space:nowrap;transition:.15s;}
+  .chap-pip:hover{color:#fff;background:rgba(255,255,255,.08);}
+  .chap-pip.active{color:#231405;background:var(--gold);font-weight:700;}
+  .time{font-size:12px;color:#9a917c;min-width:74px;text-align:center;font-variant-numeric:tabular-nums;}
+
+  /* 开场 */
+  #intro{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;
+     justify-content:center;text-align:center;
+     background:radial-gradient(ellipse at center,#16203a 0%,#070a12 70%);transition:opacity 1s;}
+  #intro .k{font-size:clamp(40px,9vw,120px);font-weight:700;letter-spacing:.18em;color:#fff;
+     text-shadow:0 0 40px rgba(233,196,106,.5);}
+  #intro .k span{color:var(--fire);text-shadow:0 0 50px rgba(255,90,20,.8);}
+  #intro .sub{margin-top:14px;font-size:clamp(15px,2.2vw,22px);color:#d8cda8;letter-spacing:6px;}
+  #intro .meta{margin-top:8px;font-size:14px;color:#7e8aa0;letter-spacing:3px;}
+  #intro .go{margin-top:46px;font-size:19px;padding:15px 46px;border-radius:40px;
+     background:linear-gradient(135deg,#e9c46a,#ff7a18);color:#1a0d02;border:none;font-weight:700;
+     cursor:pointer;letter-spacing:4px;box-shadow:0 10px 40px rgba(255,120,24,.35);transition:.2s;}
+  #intro .go:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 14px 50px rgba(255,120,24,.55);}
+  #intro .hint{margin-top:22px;font-size:12px;color:#5f6b80;letter-spacing:2px;}
+  .hidden{opacity:0;pointer-events:none;}
+
+  #loading{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;
+     background:#070a12;color:#cdbb88;font-size:16px;letter-spacing:4px;transition:opacity .6s;}
+
+  /* ---------- 移动端适配 ---------- */
+  @media (max-width:760px){
+    .letterbox{height:4.5vh;}
+    .badge{font-size:11px;left:14px;top:6vh;letter-spacing:1px;}
+    .chapter{left:12px;right:12px;bottom:130px;max-width:none;}
+    .chapter .idx{font-size:12px;letter-spacing:4px;}
+    .chapter .ttl{font-size:27px;margin:4px 0 7px;}
+    .chapter .cap{font-size:14px;line-height:1.55;padding-left:10px;
+       display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
+    #bar{padding:8px 10px 10px;}
+    .chaps{justify-content:flex-start;}
+    .btn{font-size:13px;padding:7px 9px;}
+    .time{min-width:0;font-size:11px;}
+    .wlabel{font-size:11px;}
+    .wlabel.compass{font-size:13px;} .wlabel.river{font-size:12px;}
+    #intro .hint{padding:0 24px;}
+  }
+  @media (max-width:760px) and (orientation:landscape){
+    .chapter{bottom:108px;}
+    .chapter .ttl{font-size:21px;margin:2px 0 5px;}
+    .chapter .cap{-webkit-line-clamp:2;}
+    .letterbox{height:0;}
+  }
+</style>
+</head>
+<body>
+  <div id="scene"></div>
+
+  <div class="letterbox top"></div>
+  <div class="letterbox bottom"></div>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+
+  <div class="badge"><span class="live"></span><b>赤壁之战</b> · 三国 · 公元 208 年 · 长江·乌林</div>
+
+  <div class="chapter fadeable" id="chapterBox">
+    <div class="idx" id="chIdx">第一幕</div>
+    <div class="ttl" id="chTtl">序幕</div>
+    <div class="cap" id="chCap"></div>
+  </div>
+
+  <div id="bar">
+    <div class="progress" id="progress"><div class="fill" id="pfill"></div><div class="ticks" id="pticks"></div></div>
+    <div class="chaps" id="chaps"></div>
+    <div class="controls">
+      <button class="btn" id="btnPlay">⏸ 暂停</button>
+      <button class="btn" id="btnPrev" title="上一幕">⏮</button>
+      <button class="btn" id="btnNext" title="下一幕">⏭</button>
+      <span class="time" id="time">00:00 / 00:00</span>
+      <span class="spacer"></span>
+      <button class="btn" id="btnVoice">🗣 配音</button>
+      <button class="btn" id="btnFree">🎥 自由</button>
+      <button class="btn" id="btnSound">🔊 声音</button>
+    </div>
+  </div>
+
+  <div id="intro">
+    <div class="k">赤<span>壁</span></div>
+    <div class="sub">3D 战役全景 · 电视特别节目</div>
+    <div class="meta">长江 · 火攻 · 三分天下</div>
+    <button class="go" id="goBtn">▶  开始演示</button>
+    <div class="hint">建议佩戴耳机 · 鼠标拖动可在自由视角中环视战场</div>
+  </div>
+
+  <div id="loading">正在布阵 · 加载长江战场…</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   赤壁之战 · 3D 战役全景演示
+   坐标约定： +X 东  -X 西   +Z 南  -Z 北   y 向上
+   北岸(−Z)=曹操军(乌林)   南岸(+Z)=孙刘联军(赤壁)
+   ============================================================ */
+
+const isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 820;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(isMobile?58:50, innerWidth/innerHeight, 0.5, 3000);
+const renderer = new THREE.WebGLRenderer({antialias:!isMobile, powerPreference:'high-performance'});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile?1.6:2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .08;
+controls.maxPolarAngle = Math.PI*0.495; controls.minDistance = 18; controls.maxDistance = 600;
+controls.enabled = false;
+
+/* ---------- 光照 ---------- */
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.position.set(120, 160, 120);
+scene.add(sun);
+const hemi = new THREE.HemisphereLight(0xbcd3e0, 0x33402f, 0.7);
+scene.add(hemi);
+const ambient = new THREE.AmbientLight(0x405066, 0.4);
+scene.add(ambient);
+// 火光（动态点光）
+const fireLight = new THREE.PointLight(0xff6a1a, 0, 260, 2);
+fireLight.position.set(-15, 14, -22);
+scene.add(fireLight);
+
+scene.fog = new THREE.FogExp2(0xbcd3e0, 0.0016);
+
+/* ---------- 天空 ---------- */
+const skyUni = {
+  uTop:    {value:new THREE.Color(0x4a78b0)},
+  uHorizon:{value:new THREE.Color(0xbcd3e0)},
+  uSun:    {value:new THREE.Vector3(0.6,0.55,0.55)},
+  uSunCol: {value:new THREE.Color(0xffe8c0)},
+};
+const skyGeo = new THREE.SphereGeometry(1600, 32, 16);
+const skyMat = new THREE.ShaderMaterial({
+  side:THREE.BackSide, depthWrite:false, uniforms:skyUni,
+  vertexShader:`varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:`
+    varying vec3 vDir; uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSun; uniform vec3 uSunCol;
+    void main(){
+      float h = clamp(vDir.y*1.1,0.0,1.0);
+      vec3 col = mix(uHorizon, uTop, pow(h,0.55));
+      float s = max(dot(normalize(vDir), normalize(uSun)),0.0);
+      col += uSunCol * pow(s, 200.0) * 1.4;          // 太阳盘
+      col += uSunCol * pow(s, 8.0) * 0.25 * (1.0-h); // 太阳辉光
+      gl_FragColor = vec4(col,1.0);
+    }`
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+/* ============================================================
+   地形（长江两岸）
+   ============================================================ */
+function hash(x,z){ let n=Math.sin(x*127.1+z*311.7)*43758.5453; return n-Math.floor(n); }
+function vnoise(x,z){
+  const xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;
+  const u=xf*xf*(3-2*xf),v=zf*zf*(3-2*zf);
+  const a=hash(xi,zi),b=hash(xi+1,zi),c=hash(xi,zi+1),d=hash(xi+1,zi+1);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+function fbm(x,z){ let f=0,amp=0.5,fq=1; for(let i=0;i<4;i++){f+=amp*vnoise(x*fq,z*fq);amp*=0.5;fq*=2;} return f; }
+function smoothstep(a,b,x){ x=Math.min(1,Math.max(0,(x-a)/(b-a))); return x*x*(3-2*x); }
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+
+// 江道中心线（蜿蜒）
+function channelCenter(x){ return Math.sin(x*0.012)*20 + Math.sin(x*0.031+1.7)*8; }
+function channelHalf(x){ return 30 + Math.sin(x*0.02+0.5)*6; }
+
+function buildTerrain(){
+  const SIZE=420, SEG=isMobile?150:240;
+  const geo = new THREE.PlaneGeometry(SIZE,SIZE,SEG,SEG);
+  geo.rotateX(-Math.PI/2);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count*3);
+  const cDeep=new THREE.Color(0x14323a), cBed=new THREE.Color(0x355a52),
+        cSand=new THREE.Color(0xb6a06a), cGrass=new THREE.Color(0x4f6e3a),
+        cRock=new THREE.Color(0x6d6354), cHigh=new THREE.Color(0x8f8a82),
+        cRed=new THREE.Color(0x8a3526); // 赤壁红崖
+  const c=new THREE.Color();
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i), z=pos.getZ(i);
+    const cc=channelCenter(x), half=channelHalf(x);
+    const d=Math.abs(z-cc);
+    let y;
+    const edge=d-half;
+    if(edge<0){ // 江底
+      y = -(4 + 4*(1 - d/half));
+    } else {
+      const rise=smoothstep(0,55,edge);
+      const distFactor=smoothstep(0,140,edge);
+      const hill=fbm(x*0.03+10,z*0.03+10);
+      y = -1 + rise*(9 + hill*46) + hill*5 + distFactor*hill*55;
+    }
+    // 赤壁：南岸近联军处的一段红色陡崖
+    const cliff = Math.exp(-(((x-30)*(x-30))/240 + ((z-40)*(z-40))/90));
+    if(z>0) y += cliff*16;
+    pos.setY(i,y);
+
+    // 着色
+    if(y<-1.5) c.copy(cDeep).lerp(cBed, smoothstep(-8,-1.5,y));
+    else if(y<2) c.copy(cBed).lerp(cSand, smoothstep(-1.5,2,y));
+    else if(y<14) c.copy(cSand).lerp(cGrass, smoothstep(2,14,y));
+    else if(y<34) c.copy(cGrass).lerp(cRock, smoothstep(14,34,y));
+    else c.copy(cRock).lerp(cHigh, smoothstep(34,80,y));
+    if(z>0 && cliff>0.25) c.lerp(cRed, clamp(cliff*1.3,0,0.85)); // 红崖
+    // 轻微随机
+    const n=(fbm(x*0.2,z*0.2)-0.5)*0.12; c.r=clamp(c.r+n,0,1);c.g=clamp(c.g+n,0,1);c.b=clamp(c.b+n,0,1);
+    colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0});
+  const mesh=new THREE.Mesh(geo,mat);
+  scene.add(mesh);
+  return mesh;
+}
+buildTerrain();
+
+/* ============================================================
+   江水（自定义着色器：波浪 + 菲涅尔 + 太阳高光 + 火光倒影）
+   ============================================================ */
+const waterUni = {
+  uTime:{value:0},
+  uWindDir:{value:new THREE.Vector2(0.7,0.7)},
+  uWindStr:{value:0.3},
+  uDeep:{value:new THREE.Color(0x14323f)},
+  uShallow:{value:new THREE.Color(0x2f6f7e)},
+  uSkyCol:{value:new THREE.Color(0xbcd3e0)},
+  uSunDir:{value:new THREE.Vector3(0.6,0.55,0.55)},
+  uSunCol:{value:new THREE.Color(0xffe8c0)},
+  uFirePos:{value:new THREE.Vector2(-15,-22)},
+  uFireGlow:{value:0},
+};
+const waterMat = new THREE.ShaderMaterial({
+  uniforms:waterUni,
+  extensions:{derivatives:true},
+  vertexShader:`
+    uniform float uTime; uniform vec2 uWindDir; uniform float uWindStr;
+    varying vec3 vWorld; varying vec3 vView;
+    float wv(vec2 p, vec2 d, float f, float s){ return sin(dot(p,d)*f + uTime*s); }
+    void main(){
+      vec3 p = position;
+      vec2 xz = p.xz;
+      vec2 d = normalize(uWindDir+vec2(0.001));
+      vec2 d2 = vec2(-d.y,d.x);
+      float h = 0.0;
+      h += wv(xz, d, 0.06, 1.2)*0.6;
+      h += wv(xz, d2, 0.11, 1.7)*0.32;
+      h += wv(xz, normalize(d+d2), 0.21, 2.6)*0.16;
+      h += wv(xz, d, 0.4, 4.0)*0.08;
+      h *= (0.5 + uWindStr*1.4);
+      p.y += h;
+      vec4 wp = modelMatrix*vec4(p,1.0);
+      vWorld = wp.xyz;
+      vView = cameraPosition - wp.xyz;
+      gl_Position = projectionMatrix*viewMatrix*wp;
+    }`,
+  fragmentShader:`
+    precision highp float;
+    varying vec3 vWorld; varying vec3 vView;
+    uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSkyCol;
+    uniform vec3 uSunDir; uniform vec3 uSunCol;
+    uniform vec2 uFirePos; uniform float uFireGlow;
+    void main(){
+      vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+      vec3 v = normalize(vView);
+      float fres = pow(1.0 - max(dot(n,v),0.0), 3.0);
+      vec3 base = mix(uDeep, uShallow, smoothstep(-6.0, 0.5, vWorld.y));
+      vec3 col = mix(base, uSkyCol, clamp(fres*0.9,0.0,0.85));
+      // 太阳高光
+      vec3 h = normalize(normalize(uSunDir)+v);
+      float spec = pow(max(dot(n,h),0.0), 120.0);
+      col += uSunCol*spec*1.6;
+      // 火光倒影
+      float fd = length(vWorld.xz - uFirePos);
+      float glow = uFireGlow * exp(-fd*fd*0.0009);
+      col += vec3(1.0,0.42,0.12)*glow*1.4;
+      col += vec3(1.0,0.5,0.15)*glow*spec*3.0;
+      gl_FragColor = vec4(col,1.0);
+    }`
+});
+const water = new THREE.Mesh(new THREE.PlaneGeometry(420,420, isMobile?180:360, isMobile?180:360), waterMat);
+water.rotation.x = -Math.PI/2;
+water.position.y = 0;
+scene.add(water);
+
+/* ============================================================
+   船只工厂
+   ============================================================ */
+function makeShip(opt={}){
+  const g = new THREE.Group();
+  const scale = opt.scale||1;
+  const sailCol = opt.sail!==undefined?opt.sail:0xeae0c8;
+  const hullCol = opt.hull||0x5a3d23;
+
+  // 船身
+  const hullShape = new THREE.Shape();
+  hullShape.moveTo(-2.2,0); hullShape.quadraticCurveTo(0,-1.0,2.6,0);
+  hullShape.lineTo(2.0,0.7); hullShape.lineTo(-1.9,0.7); hullShape.closePath();
+  const hull = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(hullShape,{depth:1.5,bevelEnabled:false}),
+    new THREE.MeshStandardMaterial({color:hullCol,roughness:.85}));
+  hull.rotation.x = Math.PI/2; hull.position.set(0,0.25,0.75);
+  g.add(hull);
+
+  // 甲板
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.0,0.18,1.3),
+    new THREE.MeshStandardMaterial({color:0x7a5630,roughness:.9}));
+  deck.position.set(0.2,0.78,0); g.add(deck);
+
+  if(opt.mast!==false){
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.09,4.2,6),
+      new THREE.MeshStandardMaterial({color:0x3a2a18}));
+    mast.position.set(0.1,2.7,0); g.add(mast);
+    // 帆（略弯）
+    const sg = new THREE.PlaneGeometry(2.4,2.6,6,1);
+    const sp = sg.attributes.position;
+    for(let i=0;i<sp.count;i++){ sp.setZ(i, Math.cos(sp.getX(i)/2.4*Math.PI)*0.4); }
+    sg.computeVertexNormals();
+    const sail = new THREE.Mesh(sg, new THREE.MeshStandardMaterial(
+      {color:sailCol,roughness:.95,side:THREE.DoubleSide,emissive:0x000000}));
+    sail.position.set(0.1,3.0,0); sail.rotation.y=Math.PI/2;
+    g.add(sail); g.userData.sail = sail; g.userData.mast = mast;
+    // 旗
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.45),
+      new THREE.MeshStandardMaterial({color:opt.flag||0xc0392b,side:THREE.DoubleSide}));
+    flag.position.set(0.1,4.7,0.32); g.add(flag); g.userData.flag=flag;
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/* ---------- 曹操连环船阵（北岸 乌林） ---------- */
+const caoFleet = new THREE.Group(); scene.add(caoFleet);
+const caoShips = [];
+const COLS=8, ROWS=5, SPX=5.4, SPZ=5.2;
+const caoCenter = new THREE.Vector3(-15,0,-23);
+for(let r=0;r<ROWS;r++){
+  for(let c=0;c<COLS;c++){
+    const s = makeShip({scale:1.0, sail:0xe6dcc2, flag:0xb83227});
+    const x = caoCenter.x + (c-(COLS-1)/2)*SPX + (Math.random()-.5)*0.8;
+    const z = caoCenter.z + (r-(ROWS-1)/2)*SPZ + (Math.random()-.5)*0.8;
+    s.position.set(x,0,z);
+    s.rotation.y = Math.PI; // 朝南（面向联军）
+    caoFleet.add(s);
+    s.userData.base = new THREE.Vector3(x,0,z);
+    s.userData.igniteT = Infinity;
+    caoShips.push(s);
+  }
+}
+// 铁索连环
+const chainMat = new THREE.MeshStandardMaterial({color:0x2a2a2c,metalness:.7,roughness:.5,transparent:true,opacity:0});
+const chains=[];
+function link(a,b){
+  const pa=a.userData.base, pb=b.userData.base;
+  const mid=pa.clone().add(pb).multiplyScalar(0.5); mid.y=0.7;
+  const len=pa.distanceTo(pb);
+  const cyl=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,len,5),chainMat);
+  cyl.position.copy(mid);
+  cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),
+     new THREE.Vector3(pb.x-pa.x,0,pb.z-pa.z).normalize());
+  caoFleet.add(cyl); chains.push(cyl);
+}
+for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+  const idx=r*COLS+c;
+  if(c<COLS-1) link(caoShips[idx],caoShips[idx+1]);
+  if(r<ROWS-1) link(caoShips[idx],caoShips[idx+COLS]);
+}
+
+// 归一化“顺风坐标”：火势沿风向蔓延
+const windNW = new THREE.Vector2(-1,-1).normalize(); // 东南风→吹向西北
+let sMin=Infinity,sMax=-Infinity;
+caoShips.forEach(s=>{ const v=s.userData.base.x*windNW.x + s.userData.base.z*windNW.y; s.userData.wc=v; sMin=Math.min(sMin,v);sMax=Math.max(sMax,v);});
+caoShips.forEach(s=> s.userData.wn=(s.userData.wc-sMin)/(sMax-sMin) );
+
+/* ---------- 孙刘联军（南岸 赤壁） ---------- */
+const allyFleet = new THREE.Group(); scene.add(allyFleet);
+const allyCenter=new THREE.Vector3(30,0,26);
+for(let r=0;r<2;r++)for(let c=0;c<9;c++){
+  const s=makeShip({scale:0.95, sail:0xcfe0ea, flag:0x2e6fb0});
+  s.position.set(allyCenter.x+(c-4)*4.4+(Math.random()-.5), 0, allyCenter.z+r*4.4+(Math.random()-.5));
+  s.rotation.y=0; // 朝北（面向曹军）
+  allyFleet.add(s);
+}
+
+/* ---------- 黄盖火船 ---------- */
+const fireShips=[];
+const fireShipGroup=new THREE.Group(); scene.add(fireShipGroup);
+const N_FIRE=8;
+for(let i=0;i<N_FIRE;i++){
+  const s=makeShip({scale:1.05, sail:0x6b3a1c, hull:0x402612, flag:0x222});
+  s.visible=false;
+  fireShipGroup.add(s);
+  const launch=new THREE.Vector3(52 - i*1.2, 0, 30 + (i-N_FIRE/2)*3.4);
+  const impact=new THREE.Vector3(2 + (i-N_FIRE/2)*4.2, 0, -16 + (i-N_FIRE/2)*1.2);
+  fireShips.push({mesh:s, launch, impact});
+}
+function fireShipPos(i, p){
+  const fs=fireShips[i];
+  const a=fs.launch, b=fs.impact;
+  const pos=a.clone().lerp(b,p);
+  // 轻微弧线 + 浮动
+  const bow=Math.sin(p*Math.PI)*4;
+  pos.x -= bow*0.3; pos.z -= bow*0.1;
+  pos.y = Math.sin(performance.now()*0.003 + i)*0.15;
+  return pos;
+}
+
+/* ---------- 曹操败走队（沿北岸西撤） ---------- */
+const retreatGroup=new THREE.Group(); scene.add(retreatGroup);
+for(let i=0;i<5;i++){
+  const s=makeShip({scale:0.9, sail:0x7a6b50, flag:0xb83227});
+  s.position.set(-i*3.2, 0, 0);
+  retreatGroup.add(s);
+}
+const retreatCurve=new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-34,0,-31), new THREE.Vector3(-72,0,-38),
+  new THREE.Vector3(-112,0,-43), new THREE.Vector3(-158,0,-46),
+]);
+retreatGroup.visible=false;
+
+/* ============================================================
+   行军路线（流动虚线 + 箭头）
+   ============================================================ */
+function makeRoute(points, color){
+  const curve=new THREE.CatmullRomCurve3(points);
+  const pts=curve.getPoints(120).map(p=>{p.y=1.2;return p;});
+  const geo=new THREE.BufferGeometry().setFromPoints(pts);
+  const mat=new THREE.LineDashedMaterial({color,dashSize:3,gapSize:2,transparent:true,opacity:0,linewidth:2});
+  const line=new THREE.Line(geo,mat); line.computeLineDistances(); scene.add(line);
+  // 流动箭头
+  const arrows=[];
+  for(let i=0;i<5;i++){
+    const a=new THREE.Mesh(new THREE.ConeGeometry(1.2,3,10),
+      new THREE.MeshBasicMaterial({color,transparent:true,opacity:0}));
+    scene.add(a); arrows.push(a);
+  }
+  return {curve,line,mat,arrows};
+}
+const routeCao = makeRoute([
+  new THREE.Vector3(-150,0,-120), new THREE.Vector3(-110,0,-95),
+  new THREE.Vector3(-70,0,-60), new THREE.Vector3(-40,0,-38), new THREE.Vector3(-18,0,-30)
+], 0xff6b5a);
+const routeAlly = makeRoute([
+  new THREE.Vector3(150,0,110), new THREE.Vector3(110,0,80),
+  new THREE.Vector3(75,0,55), new THREE.Vector3(48,0,38), new THREE.Vector3(30,0,28)
+], 0x5aa6ff);
+
+/* ============================================================
+   风向可视化（大箭头 + 风粒子）
+   ============================================================ */
+const windArrows=new THREE.Group(); scene.add(windArrows);
+const bigArrows=[];
+function makeBigArrow(){
+  const g=new THREE.Group();
+  const shaft=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,5,8),
+    new THREE.MeshBasicMaterial({color:0xfff0b0,transparent:true,opacity:0.0}));
+  shaft.rotation.x=Math.PI/2; shaft.position.z=-1; g.add(shaft);
+  const head=new THREE.Mesh(new THREE.ConeGeometry(0.8,2,10),
+    new THREE.MeshBasicMaterial({color:0xffd96b,transparent:true,opacity:0.0}));
+  head.rotation.x=Math.PI/2; head.position.z=2.5; g.add(head);
+  g.userData.shaft=shaft.material; g.userData.head=head.material;
+  return g;
+}
+for(let i=0;i<10;i++){
+  const a=makeBigArrow();
+  const gx=(i%5-2)*30, gz=(Math.floor(i/5)-0.5)*30;
+  a.position.set(gx, 16+Math.random()*6, gz);
+  windArrows.add(a); bigArrows.push(a);
+}
+
+/* ============================================================
+   粒子系统（火 / 烟 / 余烬 / 风）
+   ============================================================ */
+function softTex(){
+  const c=document.createElement('canvas'); c.width=c.height=64;
+  const ctx=c.getContext('2d');
+  const g=ctx.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(0.4,'rgba(255,255,255,0.6)');
+  g.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,64,64);
+  const t=new THREE.CanvasTexture(c); return t;
+}
+const PTEX=softTex();
+
+class Particles{
+  constructor(max, blending){
+    this.max=max; this.i=0;
+    this.px=new Float32Array(max); this.py=new Float32Array(max); this.pz=new Float32Array(max);
+    this.vx=new Float32Array(max); this.vy=new Float32Array(max); this.vz=new Float32Array(max);
+    this.life=new Float32Array(max); this.ml=new Float32Array(max); this.kind=new Uint8Array(max);
+    this.sz=new Float32Array(max);
+    const g=new THREE.BufferGeometry();
+    this.pos=new Float32Array(max*3); this.col=new Float32Array(max*3); this.dat=new Float32Array(max*2);
+    g.setAttribute('position',new THREE.BufferAttribute(this.pos,3));
+    g.setAttribute('aColor',new THREE.BufferAttribute(this.col,3));
+    g.setAttribute('aData',new THREE.BufferAttribute(this.dat,2));
+    const mat=new THREE.ShaderMaterial({
+      uniforms:{uTex:{value:PTEX}, uScale:{value:innerHeight*0.5/Math.tan(camera.fov*0.5*Math.PI/180)}},
+      transparent:true, depthWrite:false, blending,
+      vertexShader:`
+        attribute vec3 aColor; attribute vec2 aData;
+        uniform float uScale; varying vec3 vC; varying float vA;
+        void main(){ vC=aColor; vA=aData.y;
+          vec4 mv=modelViewMatrix*vec4(position,1.0);
+          gl_PointSize = aData.x*uScale/max(-mv.z,1.0);
+          gl_Position=projectionMatrix*mv; }`,
+      fragmentShader:`
+        uniform sampler2D uTex; varying vec3 vC; varying float vA;
+        void main(){ vec4 t=texture2D(uTex,gl_PointCoord); if(t.a*vA<0.01) discard;
+          gl_FragColor=vec4(vC, t.a*vA); }`
+    });
+    this.uScale=mat.uniforms.uScale;
+    this.points=new THREE.Points(g,mat); this.points.frustumCulled=false;
+    scene.add(this.points);
+    for(let k=0;k<max;k++){this.dat[k*2]=0;this.dat[k*2+1]=0;}
+  }
+  emit(x,y,z,vx,vy,vz,ml,sz,kind){
+    const i=this.i; this.i=(this.i+1)%this.max;
+    this.px[i]=x;this.py[i]=y;this.pz[i]=z;this.vx[i]=vx;this.vy[i]=vy;this.vz[i]=vz;
+    this.life[i]=ml;this.ml[i]=ml;this.sz[i]=sz;this.kind[i]=kind;
+  }
+  update(dt, wind){
+    const c=new THREE.Color();
+    for(let i=0;i<this.max;i++){
+      if(this.life[i]<=0){ this.dat[i*2+1]=0; continue; }
+      this.life[i]-=dt;
+      const f=1-this.life[i]/this.ml[i]; // 0→1
+      const k=this.kind[i];
+      // 运动
+      if(k===0){ // 火
+        this.vy[i]+=6*dt; this.vx[i]*=0.94; this.vz[i]*=0.94;
+        this.vx[i]+=wind.x*dt*2; this.vz[i]+=wind.y*dt*2;
+      } else if(k===1){ // 烟
+        this.vy[i]+=2.2*dt; this.vx[i]+=wind.x*dt*5; this.vz[i]+=wind.y*dt*5;
+        this.vx[i]*=0.985; this.vz[i]*=0.985;
+      } else if(k===2){ // 余烬
+        this.vy[i]-=2.0*dt; this.vx[i]+=wind.x*dt*8; this.vz[i]+=wind.y*dt*8;
+      } else { // 风条
+        // 由外部直接更新（不在此）
+      }
+      this.px[i]+=this.vx[i]*dt; this.py[i]+=this.vy[i]*dt; this.pz[i]+=this.vz[i]*dt;
+      // 颜色/透明/大小
+      let a,s;
+      if(k===0){ // 火 黄→橙→暗红
+        c.setRGB(1.0, lerp(0.92,0.18,f), lerp(0.55,0.04,f));
+        a=(1-f)* (f<0.15? f/0.15:1) ; s=this.sz[i]*(0.6+f*1.1);
+      } else if(k===1){ // 烟
+        const g=lerp(0.08,0.28,f); c.setRGB(g,g*0.95,g*0.88);
+        a=Math.sin(Math.min(f,1)*Math.PI)*0.34; s=this.sz[i]*(0.7+f*2.0);
+      } else if(k===2){ // 余烬
+        c.setRGB(1.0,lerp(0.6,0.25,f),0.1);
+        a=(1-f)*(0.7+0.3*Math.sin(performance.now()*0.02+i)); s=this.sz[i]*(0.7+0.3*Math.random());
+      } else { c.setRGB(0.8,0.9,1.0); a=0.0; s=this.sz[i]; }
+      this.pos[i*3]=this.px[i];this.pos[i*3+1]=this.py[i];this.pos[i*3+2]=this.pz[i];
+      this.col[i*3]=c.r;this.col[i*3+1]=c.g;this.col[i*3+2]=c.b;
+      this.dat[i*2]=s;this.dat[i*2+1]=Math.max(0,a);
+    }
+    this.points.geometry.attributes.position.needsUpdate=true;
+    this.points.geometry.attributes.aColor.needsUpdate=true;
+    this.points.geometry.attributes.aData.needsUpdate=true;
+  }
+}
+const firePS=new Particles(isMobile?1200:2200, THREE.AdditiveBlending);
+const smokePS=new Particles(isMobile?700:1400, THREE.NormalBlending);
+const emberPS=new Particles(isMobile?350:700, THREE.AdditiveBlending);
+
+// 风粒子（持久，自管理）
+const WIND_N=isMobile?450:900;
+const windGeo=new THREE.BufferGeometry();
+const wpos=new Float32Array(WIND_N*3), wdat=new Float32Array(WIND_N*2), wcol=new Float32Array(WIND_N*3);
+const wp=[];
+const BOX={x:140,y0:3,y1:46,z:90};
+for(let i=0;i<WIND_N;i++){
+  wp.push({x:(Math.random()*2-1)*BOX.x, y:BOX.y0+Math.random()*(BOX.y1-BOX.y0), z:(Math.random()*2-1)*BOX.z});
+  wcol[i*3]=0.78;wcol[i*3+1]=0.9;wcol[i*3+2]=1.0;
+  wdat[i*2]=1.6; wdat[i*2+1]=0;
+}
+windGeo.setAttribute('position',new THREE.BufferAttribute(wpos,3));
+windGeo.setAttribute('aColor',new THREE.BufferAttribute(wcol,3));
+windGeo.setAttribute('aData',new THREE.BufferAttribute(wdat,2));
+const windMat=new THREE.ShaderMaterial({
+  uniforms:{uTex:{value:PTEX}, uScale:{value:firePS.uScale.value}},
+  transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  vertexShader:firePS.points.material.vertexShader,
+  fragmentShader:firePS.points.material.fragmentShader
+});
+const windPoints=new THREE.Points(windGeo,windMat); windPoints.frustumCulled=false; scene.add(windPoints);
+
+/* ============================================================
+   箭只对射（隔江·攻守之势）—— InstancedMesh 抛物线万箭
+   ============================================================ */
+const ARR_MAX = isMobile?80:160;
+const arrowGeo = new THREE.CylinderGeometry(0.012,0.075,3.6,5); // 轴沿 +Y，尖端朝上
+arrowGeo.translate(0,0.4,0);
+const arrowMat = new THREE.MeshStandardMaterial({color:0x6e5836, roughness:.75, metalness:.1});
+const arrowMesh = new THREE.InstancedMesh(arrowGeo, arrowMat, ARR_MAX);
+arrowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+arrowMesh.frustumCulled = false; scene.add(arrowMesh);
+const arrows = []; for(let i=0;i<ARR_MAX;i++) arrows.push({active:false});
+const _ad=new THREE.Object3D(), _aq=new THREE.Quaternion(), _avd=new THREE.Vector3(), _aup=new THREE.Vector3(0,1,0);
+let arrPtr=0, volleyTimer=0;
+function hideArrow(i){ _ad.position.set(0,-9999,0); _ad.scale.setScalar(0); _ad.updateMatrix(); arrowMesh.setMatrixAt(i,_ad.matrix); }
+for(let i=0;i<ARR_MAX;i++) hideArrow(i);
+arrowMesh.instanceMatrix.needsUpdate=true;
+function spawnArrow(sx,sy,sz,tx,ty,tz){
+  let i=-1; for(let k=0;k<ARR_MAX;k++){ const j=(arrPtr+k)%ARR_MAX; if(!arrows[j].active){i=j;break;} }
+  if(i<0){ i=arrPtr; } arrPtr=(i+1)%ARR_MAX;
+  const tt=1.3+Math.random()*0.5, g=24;
+  const a=arrows[i]; a.active=true; a.life=tt+0.25; a.g=g;
+  a.x=sx;a.y=sy;a.z=sz;
+  a.vx=(tx-sx)/tt; a.vz=(tz-sz)/tt; a.vy=(ty-sy)/tt + 0.5*g*tt;
+}
+function volley(side, n){
+  for(let k=0;k<n;k++){
+    let sx,sz,tx,tz;
+    if(side==='ally'){ // 南岸联军→北岸曹军
+      sx=allyCenter.x+(Math.random()-.5)*38; sz=allyCenter.z-3;
+      tx=caoCenter.x+(Math.random()-.5)*40; tz=caoCenter.z+(Math.random()-.5)*16;
+    } else {            // 北岸曹军→南岸联军
+      sx=caoCenter.x+(Math.random()-.5)*40; sz=caoCenter.z+9;
+      tx=allyCenter.x+(Math.random()-.5)*38; tz=allyCenter.z+(Math.random()-.5)*10;
+    }
+    spawnArrow(sx,1.6,sz, tx,0.5,tz);
+  }
+  whoosh();
+}
+function updateArrows(dt){
+  for(let i=0;i<ARR_MAX;i++){
+    const a=arrows[i];
+    if(!a.active){ continue; }
+    a.life-=dt; a.vy-=a.g*dt;
+    a.x+=a.vx*dt; a.y+=a.vy*dt; a.z+=a.vz*dt;
+    if(a.life<=0 || a.y<=0.05){ a.active=false; hideArrow(i); continue; }
+    _avd.set(a.vx,a.vy,a.vz).normalize();
+    _aq.setFromUnitVectors(_aup,_avd);
+    _ad.position.set(a.x,a.y,a.z); _ad.quaternion.copy(_aq); _ad.scale.setScalar(1);
+    _ad.updateMatrix(); arrowMesh.setMatrixAt(i,_ad.matrix);
+  }
+  arrowMesh.instanceMatrix.needsUpdate=true;
+}
+
+/* ============================================================
+   世界状态（全部由时间轴 T 推导，便于拖动定位）
+   ============================================================ */
+const TL = [
+  {t0:0,  t1:8,  idx:'序幕',   ttl:'长江·赤壁',     cap:'公元二〇八年，长江横亘。曹操挟天下之众南下，孙刘联军逆江据守——天下三分之势，在此一战。', sky:'day'},
+  {t0:8,  t1:20, idx:'第一幕', ttl:'战略态势',       cap:'曹操率水陆大军自江陵顺江东下，号称八十万；孙权、刘备联军不足五万，溯江而上，扼守南岸赤壁。', sky:'day'},
+  {t0:20, t1:29, idx:'第二幕', ttl:'隔江对峙',       cap:'曹军屯于北岸乌林，联军据守南岸赤壁。大江之上，舳舻相接，箭在弦上，攻守之势已成。', sky:'dusk'},
+  {t0:29, t1:40, idx:'第三幕', ttl:'连环船阵',       cap:'北方士卒不习水战、苦于晕船。曹操以铁索连舟、上铺木板，舰船如履平地——却也首尾相缚，难以分散。', sky:'dusk'},
+  {t0:40, t1:49, idx:'第四幕', ttl:'东南风起',       cap:'时值隆冬，风向骤转。万事俱备，只欠东风——东南风大作，正利火攻。', sky:'duskwind'},
+  {t0:49, t1:61, idx:'第五幕', ttl:'黄盖火船突入',   cap:'老将黄盖诈降，率蒙冲斗舰十艘，满载薪草膏油、灌以鱼膏，乘风纵火，疾驶曹营。', sky:'night'},
+  {t0:61, t1:77, idx:'第六幕', ttl:'火烧赤壁',       cap:'火船撞入连环舰队，烈焰顺风蔓延，舳舻一炬。顷刻间烟焰张天，火照云海，江水尽赤。', sky:'fire'},
+  {t0:77, t1:89, idx:'第七幕', ttl:'曹操败走',       cap:'曹军大乱，人马烧溺死者甚众。曹操引败兵自华容道仓皇北遁，赤壁之火映彻夜空。', sky:'fire'},
+  {t0:89, t1:99, idx:'尾声',   ttl:'三分天下',       cap:'赤壁一役，曹操元气大伤，无力南顾。三国鼎立之势，自此奠定。', sky:'embers'},
+];
+const TOTAL = TL[TL.length-1].t1;
+
+function chapterAt(T){ for(let i=0;i<TL.length;i++) if(T<TL[i].t1) return i; return TL.length-1; }
+const ramp=(T,a,b)=>clamp((T-a)/(b-a),0,1);
+
+// 各效果随 T 推导
+function effects(T){
+  return {
+    routes:  Math.min(ramp(T,8,15), 1) * (1-ramp(T,28,33)*0.85),   // 第一幕显现，对峙后渐隐
+    chain:   ramp(T,29,39),
+    windT:   ramp(T,40,49),                                         // 风向翻转 0→1
+    fireProg:ramp(T,49,60),                                         // 火船航行
+    ignite:  ramp(T,60,76),                                         // 火势蔓延前沿
+    retreat: ramp(T,77,88),
+    burnRef: T,                                                      // 当前时间，用于每船燃烧时长
+  };
+}
+
+// 天空色板
+const SKY = {
+  day:     {top:0x4a78b0, hor:0xbcd3e0, sun:0xffe8c0, sunPos:[0.45,0.7,0.4],  fog:0xbcd3e0, fogD:0.0016, exp:1.12},
+  dusk:    {top:0x223457, hor:0xd98a4a, sun:0xffb060, sunPos:[0.8,0.18,0.3],  fog:0xb07a55, fogD:0.0022, exp:1.05},
+  duskwind:{top:0x1c2c4a, hor:0xc07a48, sun:0xffae5a, sunPos:[0.85,0.14,0.25],fog:0x9a6f50, fogD:0.0026, exp:1.02},
+  night:   {top:0x0a1326, hor:0x1d2740, sun:0x6a7da0, sunPos:[-0.4,0.25,-0.3],fog:0x141d30, fogD:0.0030, exp:1.0},
+  fire:    {top:0x10080c, hor:0x3a160c, sun:0x8a4020, sunPos:[-0.3,0.2,-0.4], fog:0x2a1108, fogD:0.0034, exp:1.06},
+  embers:  {top:0x0c1020, hor:0x2a1b1a, sun:0x5a5066, sunPos:[-0.5,0.3,-0.2], fog:0x1a1820, fogD:0.0030, exp:1.02},
+};
+const curSky={top:new THREE.Color(SKY.day.top),hor:new THREE.Color(SKY.day.hor),
+  sun:new THREE.Color(SKY.day.sun),sunPos:new THREE.Vector3(...SKY.day.sunPos),
+  fog:new THREE.Color(SKY.day.fog),fogD:SKY.day.fogD,exp:SKY.day.exp};
+
+/* ============================================================
+   镜头导演（每幕关键帧 / 跟拍 / 环绕）
+   ============================================================ */
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const SHOTS = [
+  {from:{p:V(50,150,260),l:V(0,0,10)},   to:{p:V(-30,120,200),l:V(0,0,-10)}},     // 序幕
+  {from:{p:V(-170,120,140),l:V(-20,0,-20)},to:{p:V(150,108,150),l:V(10,0,0)}},     // 战略态势（横扫）
+  {from:{p:V(120,42,92),l:V(-10,5,-15)}, to:{p:V(58,30,80),l:V(-15,3,-20)}},        // 对峙
+  {from:{p:V(46,26,6),l:V(-15,3,-24)},   to:{p:V(-58,24,9),l:V(-20,3,-24)}},        // 连环船（横移）
+  {from:{p:V(2,56,72),l:V(-5,4,-10)},    to:{p:V(0,78,30),l:V(-8,6,-18)}},          // 东南风
+  {follow:'fireLead'},                                                              // 火船跟拍
+  {orbit:{c:V(-15,9,-23), r:78, h:46, a0:0.5, a1:2.5}},                             // 火烧（环绕）
+  {follow:'caoRetreat'},                                                            // 败走跟拍
+  {from:{p:V(-40,88,118),l:V(-20,2,-20)},to:{p:V(20,175,250),l:V(0,0,0)}},          // 尾声
+];
+const easeIO=t=>t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+
+let leadPos=new THREE.Vector3(2,1.5,-16);
+let retreatPos=new THREE.Vector3(-34,1.5,-31);
+const camPos=new THREE.Vector3().copy(SHOTS[0].from.p);
+const camLook=new THREE.Vector3().copy(SHOTS[0].from.l);
+
+function updateCamera(ci, lp, dt){
+  const shot=SHOTS[ci];
+  let tp=new THREE.Vector3(), tl=new THREE.Vector3();
+  if(shot.from){
+    const e=easeIO(lp);
+    tp.lerpVectors(shot.from.p, shot.to.p, e);
+    tl.lerpVectors(shot.from.l, shot.to.l, e);
+  } else if(shot.orbit){
+    const o=shot.orbit; const a=lerp(o.a0,o.a1,easeIO(lp));
+    tp.set(o.c.x+Math.cos(a)*o.r, o.h - lp*6, o.c.z+Math.sin(a)*o.r);
+    tl.copy(o.c);
+  } else if(shot.follow==='fireLead'){
+    tl.copy(leadPos);
+    const back=new THREE.Vector3(windNW.x, 0, windNW.y).multiplyScalar(-24); // 船后方(东南)
+    tp.copy(leadPos).add(back).add(V(8,15,8));
+  } else if(shot.follow==='caoRetreat'){
+    tl.copy(retreatPos);
+    tp.copy(retreatPos).add(V(20,15,22)); // 东南上方俯看西撤
+  }
+  // 平滑趋近（关键帧已平滑，这里再做阻尼，保证幕间无跳变）
+  const k=1-Math.pow(0.0008, dt);
+  camPos.lerp(tp,k); camLook.lerp(tl,k);
+  // 轻微手持感
+  const t=performance.now()*0.001;
+  camera.position.copy(camPos).add(V(Math.sin(t*0.7)*0.25, Math.cos(t*0.9)*0.18, Math.sin(t*1.1)*0.25));
+  camera.lookAt(camLook);
+}
+
+/* ============================================================
+   HTML 世界标签
+   ============================================================ */
+function mkLabel(cls, html){ const d=document.createElement('div'); d.className='wlabel '+cls; d.innerHTML=html; document.body.appendChild(d); return d; }
+const labels=[
+  {el:mkLabel('army-cao','<span class="dot"></span>曹操军 · 连环水寨'), pos:()=>V(caoCenter.x,18,caoCenter.z), show:()=>true},
+  {el:mkLabel('army-ally','<span class="dot"></span>孙刘联军'),         pos:()=>V(allyCenter.x,16,allyCenter.z+2), show:()=>true},
+  {el:mkLabel('place','▲ 乌林（北岸）'),  pos:()=>V(-15,8,-44), show:()=>true},
+  {el:mkLabel('place','▲ 赤壁（南岸·红崖）'), pos:()=>V(30,22,44), show:()=>true},
+  {el:mkLabel('river','长 江'),           pos:()=>V(70,3,4), show:()=>true},
+  {el:mkLabel('compass','北 N'),          pos:()=>V(-15,30,-150), show:()=>true},
+  {el:mkLabel('compass','南 S'),          pos:()=>V(15,30,150),  show:()=>true},
+  {el:mkLabel('wind','↖ 东南风 · 利火攻'), pos:()=>V(10,30,5), show:()=>curEff.windT>0.15},
+];
+const _v=new THREE.Vector3();
+function updateLabels(){
+  for(const L of labels){
+    if(!L.show()){ L.el.style.opacity=0; continue; }
+    _v.copy(L.pos()).project(camera);
+    const behind=_v.z>1;
+    if(behind){ L.el.style.opacity=0; continue; }
+    const x=(_v.x*0.5+0.5)*innerWidth, y=(-_v.y*0.5+0.5)*innerHeight;
+    L.el.style.left=x+'px'; L.el.style.top=y+'px';
+    L.el.style.opacity=(_v.x>-1.1&&_v.x<1.1&&_v.y>-1.1&&_v.y<1.1)?0.96:0;
+  }
+}
+
+/* ============================================================
+   程序化音效（风 / 火 / 鼓）
+   ============================================================ */
+let audio=null, soundOn=true;
+function initAudio(){
+  if(audio) return;
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const master=ctx.createGain(); master.gain.value=0.0; master.connect(ctx.destination);
+  // 噪声源
+  const buf=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+  const d=buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  // 风
+  const wsrc=ctx.createBufferSource(); wsrc.buffer=buf; wsrc.loop=true;
+  const wlp=ctx.createBiquadFilter(); wlp.type='lowpass'; wlp.frequency.value=600;
+  const wg=ctx.createGain(); wg.gain.value=0.0;
+  wsrc.connect(wlp).connect(wg).connect(master); wsrc.start();
+  // 火
+  const fsrc=ctx.createBufferSource(); fsrc.buffer=buf; fsrc.loop=true;
+  const fbp=ctx.createBiquadFilter(); fbp.type='bandpass'; fbp.frequency.value=1100; fbp.Q.value=0.6;
+  const fg=ctx.createGain(); fg.gain.value=0.0;
+  fsrc.connect(fbp).connect(fg).connect(master); fsrc.start();
+  // 低频氛围
+  const drone=ctx.createOscillator(); drone.type='sine'; drone.frequency.value=55;
+  const dg=ctx.createGain(); dg.gain.value=0.05; drone.connect(dg).connect(master); drone.start();
+  master.gain.linearRampToValueAtTime(0.9, ctx.currentTime+1.5);
+  audio={ctx,master,wg,fg,noise:buf};
+}
+function whoosh(){ // 万箭齐发·破空声
+  if(!audio||!soundOn) return; const{ctx,master,noise}=audio;
+  const src=ctx.createBufferSource(); src.buffer=noise; src.loop=true;
+  const bp=ctx.createBiquadFilter(); bp.type='bandpass'; bp.Q.value=1.1;
+  bp.frequency.setValueAtTime(2200,ctx.currentTime);
+  bp.frequency.exponentialRampToValueAtTime(650,ctx.currentTime+0.45);
+  const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0.16,ctx.currentTime+0.06);
+  g.gain.exponentialRampToValueAtTime(0.0008,ctx.currentTime+0.5);
+  src.connect(bp).connect(g).connect(master); src.start(); src.stop(ctx.currentTime+0.55);
+}
+function drum(){ // 鼓点
+  if(!audio||!soundOn) return; const{ctx,master}=audio;
+  const o=ctx.createOscillator(),g=ctx.createGain();
+  o.frequency.setValueAtTime(120,ctx.currentTime); o.frequency.exponentialRampToValueAtTime(45,ctx.currentTime+0.25);
+  g.gain.setValueAtTime(0.5,ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.4);
+  o.connect(g).connect(master); o.start(); o.stop(ctx.currentTime+0.45);
+}
+
+/* ---------- 字幕配音（Web Speech API） ---------- */
+let voiceOn=true, zhVoice=null;
+const ttsOK = ('speechSynthesis' in window);
+function pickVoice(){
+  if(!ttsOK) return;
+  const vs=speechSynthesis.getVoices();
+  zhVoice = vs.find(v=>/zh[-_]CN/i.test(v.lang))
+         || vs.find(v=>/zh[-_]/i.test(v.lang))
+         || vs.find(v=>/Chinese|中文|普通话|Yaoyao|Xiaoxiao|Tingting/i.test(v.name))
+         || null;
+}
+if(ttsOK){ pickVoice(); speechSynthesis.onvoiceschanged=pickVoice; }
+function speak(text){
+  if(!ttsOK||!voiceOn) return;
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);
+    if(zhVoice) u.voice=zhVoice;
+    u.lang='zh-CN'; u.rate=0.9; u.pitch=1.0; u.volume=1.0;
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+function stopSpeak(){ if(ttsOK){ try{speechSynthesis.cancel();}catch(e){} } }
+
+/* ============================================================
+   主循环
+   ============================================================ */
+let T=0, playing=false, freeView=false, lastCh=-1;
+let curEff=effects(0);
+const clock=new THREE.Clock();
+const tmpWind=new THREE.Vector2();
+
+function setSkyTarget(key){ return SKY[key]||SKY.day; }
+
+function applyWorld(dt){
+  curEff=effects(T);
+  const e=curEff;
+
+  // 路线
+  routeCao.mat.opacity=e.routes; routeAlly.mat.opacity=e.routes;
+  const flow=performance.now()*0.0006;
+  for(const R of [routeCao,routeAlly]){
+    R.mat.dashOffset = -flow*10;
+    R.arrows.forEach((a,i)=>{
+      const tt=( (performance.now()*0.00008 + i/R.arrows.length)%1 );
+      const p=R.curve.getPointAt(tt); p.y=1.4;
+      const tan=R.curve.getTangentAt(tt);
+      a.position.copy(p);
+      a.lookAt(p.clone().add(tan));
+      a.rotateX(Math.PI/2);
+      a.material.opacity=e.routes;
+    });
+  }
+
+  // 连环铁索
+  chainMat.opacity=e.chain*0.9;
+
+  // 风向：早期东南方向微风(吹向SE,+x+z)，翻转为强东南风(吹向NW,-x-z)
+  const calmDir=new THREE.Vector2(0.6,0.6).normalize();
+  const dir=calmDir.clone().lerp(windNW.clone(), e.windT).normalize();
+  const str=lerp(0.18, 1.0, e.windT);
+  waterUni.uWindDir.value.copy(dir); waterUni.uWindStr.value=str;
+  tmpWind.copy(dir).multiplyScalar(str);
+
+  // 大风箭头
+  windArrows.children.forEach((a,i)=>{
+    a.lookAt(a.position.clone().add(V(dir.x,0,dir.y)));
+    const op=0.15 + e.windT*0.7;
+    a.userData.shaft.opacity=op*0.7; a.userData.head.opacity=op;
+    a.position.y = 14 + Math.sin(performance.now()*0.002+i)*1.5 + e.windT*4;
+  });
+  // 风粒子
+  const wspeed=lerp(6,42,e.windT);
+  const turb=lerp(8,2,e.windT);
+  for(let i=0;i<WIND_N;i++){
+    const o=wp[i];
+    o.x += dir.x*wspeed*dt + (Math.random()-.5)*turb*dt;
+    o.z += dir.y*wspeed*dt + (Math.random()-.5)*turb*dt;
+    o.y += (Math.random()-.5)*turb*0.4*dt;
+    if(o.x> BOX.x)o.x-=2*BOX.x; if(o.x<-BOX.x)o.x+=2*BOX.x;
+    if(o.z> BOX.z)o.z-=2*BOX.z; if(o.z<-BOX.z)o.z+=2*BOX.z;
+    if(o.y<BOX.y0)o.y=BOX.y1; if(o.y>BOX.y1)o.y=BOX.y0;
+    wpos[i*3]=o.x;wpos[i*3+1]=o.y;wpos[i*3+2]=o.z;
+    wdat[i*2]=1.0+e.windT*0.6; wdat[i*2+1]=(0.03+e.windT*0.14)*(1-e.ignite*0.6);
+  }
+  windGeo.attributes.position.needsUpdate=true;
+  windGeo.attributes.aData.needsUpdate=true;
+
+  // 火船
+  const showFire = e.fireProg>0 && e.fireProg<1;
+  fireShips.forEach((fs,i)=>{
+    const p=clamp(e.fireProg*1.15 - i*0.03, 0, 1);
+    fs.mesh.visible = e.fireProg>0.001 && e.fireProg<0.999 && p<0.999;
+    if(fs.mesh.visible){
+      const pos=fireShipPos(i,p);
+      fs.mesh.position.copy(pos);
+      const dirv=fs.impact.clone().sub(fs.launch).setY(0).normalize();
+      fs.mesh.rotation.y=Math.atan2(dirv.x,dirv.z);
+      // 火船烈焰
+      if(Math.random()<0.9){
+        firePS.emit(pos.x+(Math.random()-.5)*2,1.2+Math.random()*2,pos.z+(Math.random()-.5)*2,
+          (Math.random()-.5)*1.5, 2+Math.random()*3, (Math.random()-.5)*1.5, 0.7+Math.random()*0.5, 3.2,0);
+      }
+      if(Math.random()<0.5){
+        smokePS.emit(pos.x,3+Math.random()*2,pos.z, tmpWind.x*4,1.5,tmpWind.y*4, 2.5+Math.random()*2, 6,1);
+      }
+      if(i===0) leadPos.set(pos.x,2,pos.z);
+    }
+  });
+  if(e.fireProg<=0.001) leadPos.lerp(V(fireShips[0].launch.x,2,fireShips[0].launch.z),0.1);
+
+  // 火烧连环船：逐船点燃 + 燃烧/沉没
+  const burnDur=8.0;
+  let anyFire=false;
+  caoShips.forEach(s=>{
+    if(s.userData.igniteT===Infinity && e.ignite>0 && e.ignite>=s.userData.wn){
+      s.userData.igniteT = 60 + s.userData.wn*16; // 与 ignite ramp(60,76) 对齐
+    }
+    const it=s.userData.igniteT;
+    if(it!==Infinity && T>=it){
+      const burn=clamp((T-it)/burnDur,0,1);
+      anyFire=true;
+      // 沉没/倾斜
+      s.position.y = -burn*1.4;
+      s.rotation.z = burn*0.5*(s.userData.wn-0.5);
+      // 帆烧毁
+      if(s.userData.sail){
+        const sm=s.userData.sail.material;
+        sm.color.setRGB(lerp(0.9,0.05,burn),lerp(0.85,0.04,burn),lerp(0.78,0.03,burn));
+        s.userData.sail.scale.y=Math.max(0.05,1-burn*1.2);
+        if(s.userData.flag) s.userData.flag.visible = burn<0.3;
+      }
+      // 喷火喷烟
+      const inten=Math.sin(Math.min(burn,1)*Math.PI)* (burn<1?1:0.3) + 0.15;
+      const nEmit = inten>0.6?2:1;
+      for(let q=0;q<nEmit;q++) if(Math.random()<inten*1.3){
+        firePS.emit(s.position.x+(Math.random()-.5)*3, 0.8+Math.random()*2.5, s.position.z+(Math.random()-.5)*3,
+          (Math.random()-.5)*2, 2.5+Math.random()*5, (Math.random()-.5)*2, 0.9+Math.random()*0.6, 4.6,0);
+      }
+      if(Math.random()<inten*0.7){
+        smokePS.emit(s.position.x,3+Math.random()*3,s.position.z, tmpWind.x*6,2,tmpWind.y*6, 3+Math.random()*3, 8,1);
+      }
+      if(Math.random()<inten*0.35){
+        emberPS.emit(s.position.x,2+Math.random()*3,s.position.z, tmpWind.x*10+(Math.random()-.5)*4, 3+Math.random()*4, tmpWind.y*10+(Math.random()-.5)*4, 2.5+Math.random()*2, 0.7,2);
+      }
+    } else {
+      // 复位（拖动回早期时）
+      if(s.userData.igniteT!==Infinity && T<s.userData.igniteT){ s.userData.igniteT=Infinity; }
+      if(e.ignite<=0.001){ s.userData.igniteT=Infinity; s.position.y=0; s.rotation.z=0;
+        if(s.userData.sail){s.userData.sail.scale.y=1; s.userData.sail.material.color.setHex(0xe6dcc2); if(s.userData.flag)s.userData.flag.visible=true;}
+      }
+    }
+  });
+
+  // 火光强度 + 水面倒影
+  const fireGlow = clamp(e.ignite*1.2,0,1) * (1-ramp(T,86,99)*0.5);
+  waterUni.uFireGlow.value = fireGlow;
+  fireLight.intensity = fireGlow*8 * (0.8+0.2*Math.sin(performance.now()*0.02));
+  fireLight.position.set(-15,16,-22);
+
+  // 曹操败走
+  if(e.retreat>0){
+    retreatGroup.visible=true;
+    const p=retreatCurve.getPointAt(clamp(e.retreat,0,1));
+    const tan=retreatCurve.getTangentAt(clamp(e.retreat,0,0.999));
+    retreatGroup.position.copy(p);
+    retreatGroup.rotation.y=Math.atan2(tan.x,tan.z);
+    retreatPos.set(p.x,1.6,p.z);
+    retreatGroup.children.forEach((s,i)=>{ s.position.y=Math.sin(performance.now()*0.004+i)*0.15; });
+  } else { retreatGroup.visible=false; retreatPos.set(-34,1.6,-31); }
+
+  // 箭只对射（隔江对峙 20.5–29，连环船早段 29–35.5 余势）
+  const inStandoff = T>=20.5 && T<29;
+  const inChainVol = T>=29 && T<35.5;
+  if(playing && (inStandoff||inChainVol)){
+    volleyTimer-=dt;
+    if(volleyTimer<=0){
+      const heavy=inStandoff;
+      const n = heavy ? (isMobile?6:11) : (isMobile?3:5);
+      volley(Math.random()<0.5?'ally':'cao', n);
+      if(heavy && Math.random()<0.5) volley(Math.random()<0.5?'cao':'ally', n);
+      volleyTimer = heavy ? 0.55 : 1.1;
+    }
+  }
+  updateArrows(dt);
+
+  // 粒子推进
+  firePS.update(dt, tmpWind);
+  smokePS.update(dt, tmpWind);
+  emberPS.update(dt, tmpWind);
+
+  // 水面太阳/天色随天空
+  waterUni.uTime.value += dt;
+  waterUni.uSkyCol.value.copy(curSky.hor);
+  waterUni.uSunDir.value.copy(curSky.sunPos);
+  waterUni.uSunCol.value.copy(curSky.sun);
+}
+
+function updateSky(dt){
+  const ci=chapterAt(T);
+  const tgt=setSkyTarget(TL[ci].sky);
+  const k=1-Math.pow(0.06,dt);
+  curSky.top.lerp(new THREE.Color(tgt.top),k);
+  curSky.hor.lerp(new THREE.Color(tgt.hor),k);
+  curSky.sun.lerp(new THREE.Color(tgt.sun),k);
+  curSky.sunPos.lerp(new THREE.Vector3(...tgt.sunPos),k);
+  curSky.fog.lerp(new THREE.Color(tgt.fog),k);
+  curSky.fogD=lerp(curSky.fogD,tgt.fogD,k);
+  curSky.exp=lerp(curSky.exp,tgt.exp,k);
+  skyUni.uTop.value.copy(curSky.top);
+  skyUni.uHorizon.value.copy(curSky.hor);
+  skyUni.uSun.value.copy(curSky.sunPos);
+  skyUni.uSunCol.value.copy(curSky.sun);
+  scene.fog.color.copy(curSky.fog); scene.fog.density=curSky.fogD;
+  renderer.toneMappingExposure=curSky.exp;
+  // 阳光
+  sun.position.copy(curSky.sunPos).multiplyScalar(220);
+  sun.color.copy(curSky.sun);
+  sun.intensity=lerp(2.0,0.5, ramp(T,30,62));
+  hemi.intensity=lerp(0.7,0.25, ramp(T,30,62));
+}
+
+function tick(){
+  requestAnimationFrame(tick);
+  let dt=clock.getDelta(); dt=Math.min(dt,0.05);
+  if(playing){ T+=dt; if(T>=TOTAL){ T=TOTAL; playing=false; setPlayBtn(); } }
+
+  const ci=chapterAt(T);
+  if(ci!==lastCh){ onChapterChange(ci); lastCh=ci; }
+
+  applyWorld(dt);
+  updateSky(dt);
+
+  if(freeView){ controls.update(); }
+  else {
+    const lp = ramp(T, TL[ci].t0, TL[ci].t1);
+    updateCamera(ci, lp, dt);
+  }
+
+  updateLabels();
+  updateUI();
+
+  // 音量随状态
+  if(audio){
+    const tw=clamp(waterUni.uWindStr.value,0,1);
+    audio.wg.gain.value += ((soundOn? (0.05+tw*0.22):0) - audio.wg.gain.value)*0.05;
+    audio.fg.gain.value += ((soundOn? curEff.ignite*0.3:0) - audio.fg.gain.value)*0.05;
+  }
+
+  renderer.render(scene,camera);
+}
+
+/* ============================================================
+   UI
+   ============================================================ */
+const chapterBox=document.getElementById('chapterBox');
+const chIdx=document.getElementById('chIdx'), chTtl=document.getElementById('chTtl'), chCap=document.getElementById('chCap');
+const chapsEl=document.getElementById('chaps');
+TL.forEach((c,i)=>{
+  const b=document.createElement('div'); b.className='chap-pip'; b.textContent=(i+1)+' '+c.ttl;
+  b.onclick=()=>{ seek(c.t0+0.01); };
+  chapsEl.appendChild(b);
+});
+const pips=[...chapsEl.children];
+// 进度刻度
+const pticks=document.getElementById('pticks');
+TL.forEach(c=>{ const t=document.createElement('div'); t.className='tick'; t.style.left=(c.t0/TOTAL*100)+'%'; pticks.appendChild(t); });
+
+function onChapterChange(ci){
+  const c=TL[ci];
+  chapterBox.style.opacity=0; chapterBox.style.transform='translateY(8px)';
+  setTimeout(()=>{
+    chIdx.textContent=c.idx; chTtl.textContent=c.ttl; chCap.textContent=c.cap;
+    chapterBox.style.opacity=1; chapterBox.style.transform='translateY(0)';
+  },220);
+  pips.forEach((p,i)=>p.classList.toggle('active',i===ci));
+  if(ci>0) drum();
+  speak(c.ttl + '。' + c.cap);
+}
+function fmt(s){ s=Math.max(0,Math.floor(s)); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+const pfill=document.getElementById('pfill'), timeEl=document.getElementById('time');
+function updateUI(){ pfill.style.width=(T/TOTAL*100)+'%'; timeEl.textContent=fmt(T)+' / '+fmt(TOTAL); }
+
+const btnPlay=document.getElementById('btnPlay');
+function setPlayBtn(){ btnPlay.textContent=playing?'⏸ 暂停':'▶ 播放'; }
+btnPlay.onclick=()=>{ if(T>=TOTAL) T=0; playing=!playing; setPlayBtn();
+  if(ttsOK){ try{ playing?speechSynthesis.resume():speechSynthesis.pause(); }catch(e){} } };
+document.getElementById('btnPrev').onclick=()=>{ const ci=chapterAt(T); seek(TL[Math.max(0,ci-1)].t0+0.01); };
+document.getElementById('btnNext').onclick=()=>{ const ci=chapterAt(T); seek(TL[Math.min(TL.length-1,ci+1)].t0+0.01); };
+function seek(t){ T=clamp(t,0,TOTAL-0.05); lastCh=-1; }
+const prog=document.getElementById('progress');
+prog.onclick=(e)=>{ const r=prog.getBoundingClientRect(); seek((e.clientX-r.left)/r.width*TOTAL); };
+
+const btnFree=document.getElementById('btnFree');
+btnFree.onclick=()=>{
+  freeView=!freeView;
+  controls.enabled=freeView;
+  btnFree.textContent=freeView?'🎬 回到导演镜头':'🎥 自由视角';
+  btnFree.classList.toggle('primary',freeView);
+  if(freeView){ controls.target.copy(camLook); camera.position.copy(camera.position); controls.update(); }
+};
+const btnSound=document.getElementById('btnSound');
+btnSound.onclick=()=>{ soundOn=!soundOn; btnSound.textContent=soundOn?'🔊 声音':'🔇 静音'; };
+const btnVoice=document.getElementById('btnVoice');
+if(!ttsOK){ btnVoice.style.display='none'; }
+btnVoice.classList.add('primary');
+btnVoice.onclick=()=>{
+  voiceOn=!voiceOn;
+  btnVoice.textContent=voiceOn?'🗣 配音':'🔇 配音';
+  btnVoice.classList.toggle('primary',voiceOn);
+  if(!voiceOn) stopSpeak();
+  else { const c=TL[chapterAt(T)]; speak(c.ttl+'。'+c.cap); }
+};
+
+// 隐藏 UI（自动播放沉浸）：鼠标静止数秒
+let idle; const bar=document.getElementById('bar');
+function poke(){ bar.style.opacity=1; chapterBox.style.opacity=1; clearTimeout(idle);
+  idle=setTimeout(()=>{ if(playing&&!freeView){bar.style.opacity=0;} },4000); }
+addEventListener('mousemove',poke); addEventListener('touchstart',poke);
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  const sc=innerHeight*0.5/Math.tan(camera.fov*0.5*Math.PI/180);
+  firePS.uScale.value=sc; smokePS.uScale.value=sc; emberPS.uScale.value=sc; windMat.uniforms.uScale.value=sc;
+});
+
+// 键盘
+addEventListener('keydown',e=>{
+  if(e.code==='Space'){ e.preventDefault(); btnPlay.click(); }
+  if(e.code==='ArrowRight') seek(T+5);
+  if(e.code==='ArrowLeft') seek(T-5);
+  if(e.key==='f'||e.key==='F') btnFree.click();
+});
+
+/* ---------- 开场 ---------- */
+const intro=document.getElementById('intro'), loading=document.getElementById('loading');
+document.getElementById('goBtn').onclick=()=>{
+  intro.classList.add('hidden'); setTimeout(()=>intro.style.display='none',1000);
+  initAudio(); playing=true; setPlayBtn(); T=0; lastCh=-1; onChapterChange(0); poke();
+};
+// 加载完成
+loading.style.opacity=0; setTimeout(()=>loading.style.display='none',600);
+
+tick();
+</script>
+</body>
+</html>
